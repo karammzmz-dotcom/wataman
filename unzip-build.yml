@@ -1,0 +1,60 @@
+name: Unzip & Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip uploaded archives
+        run: |
+          mkdir -p unpacked
+          shopt -s nullglob
+          for z in *.zip; do
+            echo "Unzipping $z"
+            unzip -oq "$z" -d unpacked
+          done
+
+      - name: Locate project and copy Blooket icons
+        run: |
+          PROJ_FILE=$(find unpacked -name settings.gradle.kts | head -n 1)
+          if [ -z "$PROJ_FILE" ]; then PROJ_FILE=$(find . -maxdepth 1 -name settings.gradle.kts | head -n 1); fi
+          if [ -z "$PROJ_FILE" ]; then echo "No settings.gradle.kts found"; exit 1; fi
+          PROJ=$(dirname "$PROJ_FILE")
+          echo "PROJECT_DIR=$PROJ" >> "$GITHUB_ENV"
+          mkdir -p "$PROJ/app/src/main/assets"
+          ICONS=$(find unpacked -type d -name "Blooket icons" | head -n 1)
+          if [ -n "$ICONS" ]; then
+            cp -r "$ICONS" "$PROJ/app/src/main/assets/"
+            echo "Copied Blooket icons into assets"
+          else
+            echo "No Blooket icons folder found; placeholders will show"
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bluekit-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
